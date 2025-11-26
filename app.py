@@ -1,113 +1,95 @@
-from flask import Flask, request, jsonify
-from flask_cors import CORS
+from flask import Flask, request
 import mysql.connector
-import hashlib
+from mysql.connector import Error
 
+DB_CONFIG = {
+    "host": "localhost",
+    "user": "root",
+    "password": "",
+    "database": "CavoshCafe"
+}
 
-def get_db_connection():
+def dict_factory(cursor, row):
+    d = {}
+    for idx, col in enumerate(cursor.column_names):
+        d[col] = row[idx]
+    return d
+
+def ejecutar_sp(sp_name, params=None, fetchone=False):
     try:
-        return mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password="",
-            database="senati_vi_cavoshcafe_flask"
-        )
-    except mysql.connector.Error as err:
-        print("Error de conexión:", err)
-        return None
+        conn = mysql.connector.connect(**DB_CONFIG)
+        cursor = conn.cursor()
+        if params:
+            cursor.callproc(sp_name, params)
+        else:
+            cursor.callproc(sp_name)
+
+        results = []
+        for result in cursor.stored_results():
+            rows = result.fetchall()
+            for row in rows:
+                results.append(dict_factory(result, row))
+
+        cursor.close()
+        conn.commit()
+        conn.close()
+        if fetchone:
+            return results[0] if results else None
+        return results
+    except Error as e:
+        return {"error": str(e)}
 
 app = Flask(__name__)
-CORS(app)
 
-
-@app.route("/")
-def home():
-    return jsonify({"message": "API funcionando"})
-
-@app.route("/api/v1/auth/register", methods=["POST"])
-def register():
+@app.route("/api/v1/cliente", methods=["POST"])
+def crear_cliente():
+    if not request.is_json:
+        return {"error": "Se requiere JSON"}, 400
     data = request.get_json()
+    id = data.get("id", 0)
+    nombres = data.get("nombres")
+    correo = data.get("correo")
+    passwordd = data.get("passwordd")
+    result = ejecutar_sp("sp_setCliente", [id, nombres, correo, passwordd], fetchone=True)
+    return result
 
-    if not data or "email" not in data or "full_name" not in data or "password" not in data:
-        return jsonify({"error": "Faltan campos: email, full_name, password"}), 400
-
-    conn = get_db_connection()
-    if not conn:
-        return jsonify({"error": "No se pudo conectar a MySQL"}), 500
-
-    cursor = conn.cursor(dictionary=True)
-    try:
-        hashed_password = hashlib.sha256(data["password"].encode("utf-8")).hexdigest()
-
-        cursor.callproc("register_user_sp", [
-            data["email"],
-            data["full_name"],
-            hashed_password
-        ])
-
-        user = None
-        for result in cursor.stored_results():
-            user = result.fetchone()
-
-        conn.commit()
-
-        return jsonify({
-            "message": "Usuario registrado correctamente",
-            "user": user
-        }), 201
-
-    except mysql.connector.Error as err:
-        return jsonify({"error": str(err)}), 500
-
-    finally:
-        cursor.close()
-        conn.close()
-
-@app.route("/api/v1/auth/login", methods=["POST"])
-def login():
+@app.route("/api/v1/cliente/login", methods=["GET"])
+def login_cliente():
+    if not request.is_json:
+        return {"error": "Se requiere JSON"}, 400
     data = request.get_json()
+    correo = data.get("correo")
+    passwordd = data.get("passwordd")
+    user = ejecutar_sp("sp_getCliente", [correo, passwordd], fetchone=True)
+    if user:
+        return user
+    return {"error": "Credenciales incorrectas"}, 401
 
-    if not data or "email" not in data or "password" not in data:
-        return jsonify({"error": "Faltan datos: email, password"}), 400
+@app.route("/api/v1/cliente/codigo", methods=["POST"])
+def generar_codigo():
+    if not request.is_json:
+        return {"error": "Se requiere JSON"}, 400
+    data = request.get_json()
+    correo = data.get("correo")
+    codigo = ejecutar_sp("sp_getClienteCodigo", [correo], fetchone=True)
+    if codigo:
+        return codigo
+    return {"error": "Codigo no generado"}, 401
 
-    conn = get_db_connection()
-    if not conn:
-        return jsonify({"error": "No se pudo conectar a MySQL"}), 500
-
-    cursor = conn.cursor(dictionary=True)
-    try:
-        hashed_password = hashlib.sha256(data["password"].encode("utf-8")).hexdigest()
-
-        cursor.callproc("login_user_sp", [
-            data["email"],
-            hashed_password
-        ])
-
-        login_result = None
-        for result in cursor.stored_results():
-            login_result = result.fetchone()
-
-        return jsonify(login_result), 200
-
-    except mysql.connector.Error as err:
-        return jsonify({"error": str(err)}), 500
-
-    finally:
-        cursor.close()
-        conn.close()
-
-
-@app.errorhandler(400)
-def bad_request(e):
-    return jsonify({"error": "Solicitud incorrecta"}), 400
-
-@app.errorhandler(404)
-def not_found(e):
-    return jsonify({"error": "Recurso no encontrado"}), 404
-
-@app.errorhandler(500)
-def server_error(e):
-    return jsonify({"error": "Error interno del servidor"}), 500
+@app.route("/api/v1/cliente/codigo/verificar", methods=["POST"])
+def verificar_codigo():
+    if not request.is_json:
+        return {"error": "Se requiere JSON"}, 400
+    data = request.get_json()
+    id = data.get("id")
+    codigo = data.get("codigo")
+    resultado = ejecutar_sp("sp_getClienteCodigoValidar", [id, codigo], fetchone=True)
+    if resultado:
+        return {
+            "mensaje": "Codigo encontrado",
+            "resultado": resultado,
+        }
+    return {"error": "Codigo no generado"}, 401
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=True, port=3000, threaded=True)
