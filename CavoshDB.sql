@@ -464,3 +464,54 @@ ALTER TABLE products ADD INDEX idx_product_search (name, category_id, is_active)
 ALTER TABLE cart_items ADD INDEX idx_cartitem_price (unit_price);
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+
+DELIMITER $$
+
+CREATE PROCEDURE register_user_sp(
+    IN p_email VARCHAR(100),
+    IN p_full_name VARCHAR(100),
+    IN p_password VARCHAR(255)
+)
+BEGIN
+    DECLARE hashed_password VARCHAR(255);
+
+    -- Hash SHA256
+    SET hashed_password = SHA2(p_password, 256);
+
+    -- Insertar persona
+    INSERT INTO people (full_name)
+    VALUES (p_full_name);
+
+    -- Insertar usuario
+    INSERT INTO users (person_id, email, password_hash)
+    VALUES (LAST_INSERT_ID(), p_email, hashed_password);
+
+    -- Retornar ID final
+    SELECT id, email FROM users WHERE id = LAST_INSERT_ID();
+END$$
+
+DELIMITER ;
+
+
+DELIMITER $$
+
+CREATE PROCEDURE login_user_sp(
+    IN p_email VARCHAR(100),
+    IN p_password VARCHAR(255)
+)
+BEGIN
+    DECLARE hashed_password VARCHAR(255);
+
+    -- Hash de entrada
+    SET hashed_password = SHA2(p_password, 256);
+
+    SELECT id, email, person_id
+    FROM users
+    WHERE email = p_email
+      AND password_hash = hashed_password
+      AND is_active = TRUE
+    LIMIT 1;
+END$$
+
+DELIMITER ;
