@@ -1,0 +1,33 @@
+# Entornos virtuales
+venv/
+env/
+.venv/
+
+# Archivos de compilación y caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.db
+*.sqlite
+
+# Archivos de logs
+*.log
+
+# Archivos lock de dependencias
+Pipfile.lock
+poetry.lock
+
+# Bases de datos locales
+*.sqlite
+*.db
+
+# Archivos de editores
+.vscode/
+.idea/
+
+# Archivos generados por Flask
+instance/
+*.pid
+
+.env
