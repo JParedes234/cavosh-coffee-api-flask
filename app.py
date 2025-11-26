@@ -50,8 +50,17 @@ def crear_cliente():
     nombres = data.get("nombres")
     correo = data.get("correo")
     passwordd = data.get("passwordd")
-    result = ejecutar_sp("sp_setCliente", [id, nombres, correo, passwordd], fetchone=True)
-    return result
+    resultado = ejecutar_sp("sp_setCliente", [id, nombres, correo, passwordd], fetchone=True)    
+    if (resultado['error']):
+        return {
+            "mensaje": "No se pudo crear el cliente",
+            "respuesta": resultado
+        }, 409
+
+    return {
+            "mensaje": "Cliente creado correctamente",
+            "respuesta": resultado
+        }, 201
 
 @app.route("/api/v1/cliente/login", methods=["GET"])
 def login_cliente():
@@ -87,7 +96,7 @@ def verificar_codigo():
     if resultado:
         return {
             "mensaje": "Codigo encontrado",
-            "resultado": resultado,
+            "respuesta": resultado,
         }
     return {"error": "Codigo no generado"}, 401
 
