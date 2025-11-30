@@ -237,23 +237,23 @@ BEGIN
     SELECT _minutos AS minutos_restantes;
 END //
 
-CREATE PROCEDURE sp_getClienteCodigoValidar_v2(IN _id INT, IN _codigo INT)
-BEGIN
-    DECLARE _fechaCaducidad TIME;
-    DECLARE _minutos INT;
+-- CREATE PROCEDURE sp_getClienteCodigoValidar_v2(IN _id INT, IN _codigo INT)
+-- BEGIN
+--     DECLARE _fechaCaducidad TIME;
+--     DECLARE _minutos INT;
 
-    SELECT FechaCaducidad
-    INTO _fechaCaducidad
-    FROM CodigoVerificacion
-    WHERE idCliente = _id AND Codigo = _codigo;
+--     SELECT FechaCaducidad
+--     INTO _fechaCaducidad
+--     FROM CodigoVerificacion
+--     WHERE idCliente = _id AND Codigo = _codigo;
 
-    SET _minutos = TIMESTAMPDIFF(MINUTE, NOW(), _fechaCaducidad);
+--     SET _minutos = TIMESTAMPDIFF(MINUTE, NOW(), _fechaCaducidad);
 
-    IF (_minutos < 0) THEN
-        SELECT "Código expirado";
-    ELSE 
-        SELECT _minutos AS minutos_restantes;
+--     IF (_minutos < 0) THEN
+--         SELECT "Código expirado";
+--     ELSE 
+--         SELECT _minutos AS minutos_restantes;
 
-END //
+-- END //
 
 DELIMITER ;

@@ -1,6 +1,10 @@
 from flask import Flask, request
-import mysql.connector
-from mysql.connector import Error
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import Integer, String, DateTime
+import random
+from datetime import datetime, timedelta
+
+app = Flask(__name__)
 
 DB_CONFIG = {
     "host": "localhost",
@@ -9,69 +13,67 @@ DB_CONFIG = {
     "database": "CavoshCafe"
 }
 
-def dict_factory(cursor, row):
-    d = {}
-    for idx, col in enumerate(cursor.column_names):
-        d[col] = row[idx]
-    return d
+SQLALCHEMY_DATABASE_URI = f"mysql+pymysql://{DB_CONFIG['user']}:{DB_CONFIG['password']}@{DB_CONFIG['host']}/{DB_CONFIG['database']}"
 
-def ejecutar_sp(sp_name, params=None, fetchone=False):
-    try:
-        conn = mysql.connector.connect(**DB_CONFIG)
-        cursor = conn.cursor()
-        if params:
-            cursor.callproc(sp_name, params)
-        else:
-            cursor.callproc(sp_name)
+app.config['SQLALCHEMY_DATABASE_URI'] = SQLALCHEMY_DATABASE_URI
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-        results = []
-        for result in cursor.stored_results():
-            rows = result.fetchall()
-            for row in rows:
-                results.append(dict_factory(result, row))
+db = SQLAlchemy(app)
 
-        cursor.close()
-        conn.commit()
-        conn.close()
-        if fetchone:
-            return results[0] if results else None
-        return results
-    except Error as e:
-        return {"error": str(e)}
+class Cliente(db.Model):
+    __tablename__ = 'cliente'
 
-app = Flask(__name__)
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    nombres = db.Column(db.String(30), nullable=False)
+    correo = db.Column(db.String(30), unique=True, nullable=False)
+    passwordd = db.Column(db.String(20), nullable=False)
+
+    def __repr__(self):
+        return f"<Cliente(id={self.id}, nombres={self.nombres}, correo={self.correo})>"
+
+class CodigoVerificacion(db.Model):
+    __tablename__ = 'codigoverificacion'
+
+    idcliente = db.Column(db.Integer, db.ForeignKey('cliente.id'), primary_key=True)
+    codigo = db.Column(db.Integer, primary_key=True)
+    fechacaducidad = db.Column(db.DateTime, nullable=False)
+
+    cliente = db.relationship('Cliente', back_populates="codigos")
+
+Cliente.codigos = db.relationship('CodigoVerificacion', back_populates="cliente", lazy=True)
+
+with app.app_context():
+    db.create_all()
 
 @app.route("/api/v1/cliente", methods=["POST"])
 def crear_cliente():
     if not request.is_json:
         return {"error": "Se requiere JSON"}, 400
     data = request.get_json()
-    id = data.get("id", 0)
     nombres = data.get("nombres")
     correo = data.get("correo")
     passwordd = data.get("passwordd")
-    resultado = ejecutar_sp("sp_setCliente", [id, nombres, correo, passwordd], fetchone=True)    
-    if (resultado['error']):
-        return {
-            "mensaje": "No se pudo crear el cliente",
-            "respuesta": resultado
-        }, 409
 
-    return {
-            "mensaje": "Cliente creado correctamente",
-            "respuesta": resultado
-        }, 201
+    if Cliente.query.filter_by(correo=correo).first():
+        return {"error": "Correo ya está registrado"}, 409
 
-@app.route("/api/v1/cliente/login", methods=["GET"])
+    nuevo_cliente = Cliente(nombres=nombres, correo=correo, passwordd=passwordd)
+    db.session.add(nuevo_cliente)
+    db.session.commit()
+
+    return {"mensaje": "Cliente creado correctamente", "cliente": {"id": nuevo_cliente.id, "nombres": nuevo_cliente.nombres, "correo": nuevo_cliente.correo}}, 201
+
+@app.route("/api/v1/cliente/login", methods=["POST"])
 def login_cliente():
     if not request.is_json:
         return {"error": "Se requiere JSON"}, 400
     data = request.get_json()
     correo = data.get("correo")
     passwordd = data.get("passwordd")
-    user = ejecutar_sp("sp_getCliente", [correo, passwordd], fetchone=True)
-    if user:
-        return user
+
+    cliente = Cliente.query.filter_by(correo=correo, passwordd=passwordd).first()
+    if cliente:
+        return {"mensaje": "Login exitoso", "cliente": {"id": cliente.id, "nombres": cliente.nombres, "correo": cliente.correo}}, 200
     return {"error": "Credenciales incorrectas"}, 401
 
 @app.route("/api/v1/cliente/codigo", methods=["POST"])
@@ -80,25 +82,41 @@ def generar_codigo():
         return {"error": "Se requiere JSON"}, 400
     data = request.get_json()
     correo = data.get("correo")
-    codigo = ejecutar_sp("sp_getClienteCodigo", [correo], fetchone=True)
-    if codigo:
-        return codigo
-    return {"error": "Codigo no generado"}, 401
+
+    cliente = Cliente.query.filter_by(correo=correo).first()
+    if not cliente:
+        return {"error": "Correo no está registrado"}, 404
+
+    codigo = random.randint(1000, 9999)
+    fechacaducidad = datetime.now() + timedelta(minutes=5)
+
+    codigo_generado = CodigoVerificacion(idcliente=cliente.id, codigo=codigo, fechacaducidad=fechacaducidad)
+    db.session.add(codigo_generado)
+    db.session.commit()
+
+    return {"mensaje": "Código generado", "codigo": codigo, "fechacaducidad": fechacaducidad}, 200
 
 @app.route("/api/v1/cliente/codigo/verificar", methods=["POST"])
 def verificar_codigo():
     if not request.is_json:
         return {"error": "Se requiere JSON"}, 400
     data = request.get_json()
-    id = data.get("id")
+    idCliente = data.get("id")
     codigo = data.get("codigo")
-    resultado = ejecutar_sp("sp_getClienteCodigoValidar", [id, codigo], fetchone=True)
-    if resultado:
-        return {
-            "mensaje": "Codigo encontrado",
-            "respuesta": resultado,
-        }
-    return {"error": "Codigo no generado"}, 401
+
+    codigoverificacion = CodigoVerificacion.query.filter_by(idcliente=idCliente).order_by(CodigoVerificacion.fechacaducidad.desc()).first()
+
+    if not codigoverificacion:
+        return {"error": "Código no encontrado"}, 404
+
+    if codigoverificacion.codigo == codigo:
+        # tiempo_restante = codigoverificacion.fechacaducidad - datetime.now()
+        # if tiempo_restante < timedelta(0): 
+        #     return {"error": "Código expirado"}, 401
+        # minutos_restantes = tiempo_restante.total_seconds() // 60
+        minutos_restantes = datetime.now()
+        return {"mensaje": "Código verificado", "minutos_restantes": minutos_restantes}, 200
+    return {"error": "Código incorrecto"}, 401
 
 if __name__ == "__main__":
     app.run(debug=True, port=3000, threaded=True)
