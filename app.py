@@ -110,11 +110,15 @@ def verificar_codigo():
         return {"error": "Código no encontrado"}, 404
 
     if codigoverificacion.codigo == codigo:
-        # tiempo_restante = codigoverificacion.fechacaducidad - datetime.now()
-        # if tiempo_restante < timedelta(0): 
-        #     return {"error": "Código expirado"}, 401
-        # minutos_restantes = tiempo_restante.total_seconds() // 60
-        minutos_restantes = datetime.now()
+        hora_actual = datetime.now()
+        hora_fechacaducidad = datetime.strptime(codigoverificacion.fechacaducidad, "%H:%M:%S").time()
+        fecha_fechacaducidad = datetime.combine(hora_actual.date(), hora_fechacaducidad)
+        tiempo_restante = fecha_fechacaducidad - hora_actual
+
+        if tiempo_restante < timedelta(0): 
+            return {"error": "Código expirado"}, 401
+        
+        minutos_restantes = tiempo_restante.total_seconds() // 60
         return {"mensaje": "Código verificado", "minutos_restantes": minutos_restantes}, 200
     return {"error": "Código incorrecto"}, 401
 
